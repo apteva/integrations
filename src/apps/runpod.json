@@ -389,6 +389,7 @@
       "method": "POST",
       "base_url": "https://{endpointId}.api.runpod.ai",
       "path": "/v1/chat/completions",
+      "hostname_param": "endpointId",
       "headers": { "Content-Type": "application/json" },
       "timeout_ms": 450000,
       "input_schema": {

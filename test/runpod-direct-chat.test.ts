@@ -9,6 +9,7 @@ test("RunPod catalog exposes direct chat and keeps queue operations", () => {
     method: "POST",
     base_url: "https://{endpointId}.api.runpod.ai",
     path: "/v1/chat/completions",
+    hostname_param: "endpointId",
     timeout_ms: 450000,
     input_schema: {
       required: ["endpointId", "messages"],
