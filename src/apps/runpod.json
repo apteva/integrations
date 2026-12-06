@@ -369,7 +369,8 @@
       "name": "chat_completion",
       "description": "Generate a chat completion with a load-balancing Serverless endpoint that serves the OpenAI-compatible /v1/chat/completions route. Returns a complete JSON response. Worker-specific OpenAI-compatible options can be supplied as additional fields.",
       "method": "POST",
-      "path": "https://{endpointId}.api.runpod.ai/v1/chat/completions",
+      "base_url": "https://{endpointId}.api.runpod.ai",
+      "path": "/v1/chat/completions",
       "headers": { "Content-Type": "application/json" },
       "timeout_ms": 450000,
       "input_schema": {
