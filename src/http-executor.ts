@@ -70,7 +70,7 @@ export async function executeTool(
     !platformOptions || typeof platformOptions !== "object" || Array.isArray(platformOptions) ||
     Object.keys(platformOptions).length !== 1 || !("timeout_ms" in platformOptions)
   )) throw new Error("_apteva must contain only timeout_ms");
-  const input = platformOptions === undefined ? suppliedInput : { ...suppliedInput };
+  let input = platformOptions === undefined ? suppliedInput : { ...suppliedInput };
   if (platformOptions !== undefined) delete input._apteva;
   const maximum = tool.max_timeout_ms && tool.max_timeout_ms > 0 ? Math.min(tool.max_timeout_ms, 600000) : 600000;
   const platformTimeout = (platformOptions as { timeout_ms: number } | undefined)?.timeout_ms;
@@ -114,8 +114,25 @@ export async function executeTool(
     }
   }
 
+  let baseUrl = tool.base_url || app.base_url;
+  const runPodChat = app.slug === "runpod" && tool.name === "chat_completion";
+  if (runPodChat) {
+    const endpointId = input.endpointId;
+    if (typeof endpointId !== "string" || endpointId.trim() !== endpointId || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(endpointId)) {
+      throw new Error("RunPod endpointId must be a DNS label");
+    }
+    if (baseUrl !== "https://{endpointId}.api.runpod.ai" || tool.path !== "/v1/chat/completions") {
+      throw new Error("Update the RunPod catalog to the supported chat_completion operation");
+    }
+    if (input.stream !== undefined && input.stream !== false) {
+      throw new Error("RunPod chat_completion requires a non-streaming request");
+    }
+    baseUrl = baseUrl.replace("{endpointId}", endpointId);
+    input = { ...input };
+    delete input.endpointId;
+  }
   // 1. Build the URL with path parameter + credential interpolation
-  const url = buildUrl(tool.base_url || app.base_url, tool.path, input, credentials);
+  const url = buildUrl(baseUrl, tool.path, input, credentials);
   const continuationParam = tool.continuation_url_param;
   const continuationUrl = continuationParam
     ? String(input[continuationParam] || "").trim()
@@ -141,6 +158,8 @@ export async function executeTool(
     headers,
     signal: AbortSignal.timeout(timeout),
   };
+
+  if (runPodChat) fetchOpts.redirect = "manual";
 
   // 4. Build auth query params (e.g. Pushover's ?token=xxx)
   const authQueryParams = buildAuthQueryParams(app, credentials);
