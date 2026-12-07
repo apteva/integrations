@@ -765,7 +765,7 @@
       "timeout_ms": 180000,
       "multipart_form": {
         "file_fields": {
-          "files": "files[]"
+          "files": "files"
         },
         "field_names": [
           "name",
@@ -786,7 +786,11 @@
             "items": {
               "type": "string"
             },
-            "description": "Audio sample files as blobref:// handles, runtime binary envelopes, base64 strings, or storage-resolved files once multipart support is enabled."
+            "description": "Audio samples to clone from (MP3, WAV, M4A and other common formats), as blobref:// handles, runtime binary envelopes, data: URLs, base64 strings, or storage-resolved files. Each one is sent as a repeated multipart part named files."
+          },
+          "filename": {
+            "type": "string",
+            "description": "File name sent with the samples, with an extension that matches the audio format (e.g. sample.mp3). With several files each part gets a numeric prefix (1-sample.mp3, 2-sample.mp3). Without it the samples go out as files-1.bin, files-2.bin."
           },
           "description": {
             "type": "string",
