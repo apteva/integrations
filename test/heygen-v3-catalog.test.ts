@@ -15,12 +15,12 @@ async function withProvider(run: (execute: (name: string, input?: Record<string,
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const multipart = req.headers.get("content-type")?.startsWith("multipart/form-data");
     requests.push({ url: new URL(req.url), method: req.method, headers: req.headers, body: await req.clone().text(), form: multipart ? await req.formData() : undefined });
-    return Response.json(response, { status });
+    return Response.json(response, { status, headers: { Connection: "close" } });
   } });
   try {
     await run((name, input = {}) => executeTool({ app: { ...heygen, base_url: `http://127.0.0.1:${server.port}` } as AppTemplate, tool: tool(name), credentials: { fields: { api_key: "test-heygen-key" } }, input }), requests);
     for (const request of requests) expect(request.headers.get("X-Api-Key")).toBe("test-heygen-key");
-  } finally { server.stop(true); }
+  } finally { await server.stop(true); }
 }
 
 test("HeyGen catalog is synced, v3-only, and exposes native required fields", async () => {
@@ -125,30 +125,62 @@ test("Billable HeyGen mutations return provider failure without an automatic ret
   }, { error: { message: "Request in progress" } }, 409);
 });
 
-test("Avatar 6 engine, 2K resolution and Model API tools are exposed", async () => {
-  const createVideo = tool("create_video");
-  const props = createVideo.input_schema.properties as Record<string, any>;
-  const engines = JSON.stringify(props.engine);
-  expect(engines).toContain("heygen-avatar-6");
-  expect(engines).toContain("heygen-avatar-6-turbo");
-  expect(engines).toContain("motion_expressiveness");
-  expect(JSON.stringify(props.resolution)).toContain('"2k"');
-  expect(createVideo.description).toContain("create_avatar_6_video");
+test("Avatar 6 and Turbo preserve image, look, Studio and Model API requests", async () => {
+  const image = { type: "url", url: "https://example.com/image.jpg" };
+  const audio = { type: "url", url: "https://example.com/audio.mp3" };
+  for (const model of ["heygen-avatar-6", "heygen-avatar-6-turbo"]) {
+    const engine = { type: model, motion_expressiveness: "less" };
+    const look = { type: "avatar", avatar_id: "look", engine, script: "Hi", voice_id: "voice" };
+    const scenes = [{ type: "avatar_video", input: look }];
+    const cases = [
+      ["create_video", { ...look, resolution: "2k" }],
+      ["create_video", { type: "image", image, engine, script: "Hi", voice_id: "voice", resolution: "2k", service_tier: "fast" }],
+      ["generate_studio_video", { scenes, service_tier: "fast" }],
+      ["create_webm_video", { ...look, service_tier: "fast" }],
+      ["create_avatar_6_video", { model, reference_images: [image], audio, service_tier: "fast" }],
+    ] as const;
+    await withProvider(async (execute, requests) => {
+      for (const [name, body] of cases) {
+        await execute(name, { ...body, idempotency_key: "test" });
+        const r = requests.at(-1)!;
+        expect(r.headers.get("Idempotency-Key")).toBe("test");
+        expect(r.url.pathname).toBe(name === "create_avatar_6_video" ? "/v3/models/avatars" : "/v3/videos");
+        expect(JSON.parse(r.body)).toEqual(name === "generate_studio_video" ? { type: "studio", ...body }
+          : name === "create_webm_video" ? { ...body, output_format: "webm" } : body);
+        expect(tool(name).input_schema.properties).toMatchObject({ service_tier: { enum: ["default", "fast"] } });
+      }
+      await execute("get_model_video", { video_id: "vid" });
+      expect(requests.at(-1)!.url.pathname).toBe("/v3/models/videos/vid");
+    }, { data: { video_id: "vid" } }, 202);
+    const variants = tool("create_video").input_schema.oneOf as Array<{ properties: { type: { const: string }, scenes?: unknown, engine?: unknown } }>;
+    for (const type of ["avatar", "image", "studio"]) {
+      const props = variants.find(v => v.properties.type.const === type)!.properties;
+      expect(JSON.stringify(type === "studio" ? props.scenes : props.engine)).toContain(model);
+    }
+  }
+});
 
+test("video batches keep tiers per item, send idempotency as a header and paginate", async () => {
+  const engine = { type: "heygen-avatar-6-turbo" };
+  const videos = [
+    { type: "avatar", avatar_id: "look", engine, audio_asset_id: "audio", service_tier: "fast" },
+    { type: "image", image: { type: "asset_id", asset_id: "img" }, script: "Hello", voice_id: "v" },
+  ];
+  expect(tool("create_video_batch").input_schema.properties).toMatchObject({
+    videos: {
+      minItems: 1, maxItems: 100,
+      items: { oneOf: ["avatar", "image", "cinematic_avatar", "studio"].map(type => ({ properties: { type: { const: type } } })) },
+    },
+  });
   await withProvider(async (execute, requests) => {
-    const body = {
-      model: "heygen-avatar-6-turbo",
-      reference_images: [{ type: "url", url: "https://example.com/face.jpg" }],
-      audio: { type: "url", url: "https://example.com/speech.mp3" },
-      motion_expressiveness: "less",
-    };
-    await execute("create_avatar_6_video", { ...body, idempotency_key: "a6:1" });
-    expect([requests[0].method, requests[0].url.pathname]).toEqual(["POST", "/v3/models/avatars"]);
-    expect(JSON.parse(requests[0].body)).toEqual(body);
-    expect(requests[0].headers.get("Idempotency-Key")).toBe("a6:1");
-
-    await execute("get_model_video", { video_id: "vid_1" });
-    expect([requests[1].method, requests[1].url.pathname, requests[1].body]).toEqual(["GET", "/v3/models/videos/vid_1", ""]);
-  }, { data: { video_id: "vid_1", status: "pending" } }, 202);
-  expect(tool("create_avatar_6_video").input_schema.required).toEqual(["model", "audio"]);
+    await execute("create_video_batch", { videos, folder_id: "folder", idempotency_key: "batch:1" });
+    const [post] = requests;
+    expect([post.method, post.url.pathname]).toEqual(["POST", "/v3/videos/batches"]);
+    expect(post.headers.get("Idempotency-Key")).toBe("batch:1");
+    expect(JSON.parse(post.body)).toEqual({ videos, folder_id: "folder" });
+    await execute("get_video_batch", { batch_id: "batch", token: "+/=", limit: 25 });
+    const get = requests[1];
+    expect([get.method, get.url.pathname, get.body]).toEqual(["GET", "/v3/videos/batches/batch", ""]);
+    expect(Object.fromEntries(get.url.searchParams)).toEqual({ token: "+/=", limit: "25" });
+  });
 });

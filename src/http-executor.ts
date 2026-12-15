@@ -84,6 +84,12 @@ export async function executeTool(
   const timeout = Math.min(requestedTimeout ?? tool.timeout_ms ?? 30000, maximum);
 
   applyCredentialDefaults(app, credentials);
+  if (app.runtime?.role === "realtime") {
+    const fields = normalizeCredentials(credentials);
+    for (const [, key] of app.base_url.matchAll(/\{\{credential\.(\w+)\}\}/g)) {
+      if (!dnsLabel.test(fields[key] || "")) throw new Error("Invalid voice endpoint field " + key);
+    }
+  }
   if (app.slug === "open-banking-io") return executeOpenBankingIO(tool.name, credentials, input, timeout);
   await ensureCredentialToken(app, credentials);
   if (app.slug === "openstreetmap-overpass") {
@@ -521,6 +527,20 @@ export async function executeTool(
       fetchOpts.headers = headers;
     } else if (spec.name === "apns_jwt") {
       finalUrl = signAPNsRequest(headers, finalUrl, credentials);
+      fetchOpts.headers = headers;
+    } else if (spec.name === "livekit_jwt") {
+      const { api_key, api_secret } = normalizeCredentials(credentials);
+      if (!api_key || !api_secret) throw new Error("LiveKit requires an API key and secret");
+      const method = new URL(finalUrl).pathname.split("/").pop();
+      const room = JSON.parse(String(fetchOpts.body || "{}")).room;
+      const video = method === "ListRooms" ? { roomList: true }
+        : method === "CreateRoom" || method === "DeleteRoom" ? { roomCreate: true }
+        : { roomAdmin: true, room };
+      if (video.roomAdmin && !room) throw new Error("LiveKit requires a room for this operation");
+      const encode = (data: object) => Buffer.from(JSON.stringify(data)).toString("base64url");
+      const now = Math.floor(Date.now() / 1000);
+      const message = encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ iss: api_key, nbf: now - 5, exp: now + 60, video });
+      headers.Authorization = "Bearer " + message + "." + createHmac("sha256", api_secret).update(message).digest("base64url");
       fetchOpts.headers = headers;
     } else if (spec.name === "vonage_jwt") {
       signVonageRequest(headers, credentials);
@@ -1302,6 +1322,8 @@ const credAliasGroups: string[][] = [
   ["client_id", "clientId"],
   ["client_secret", "clientSecret"],
 ];
+
+const dnsLabel = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?![\s\S])/;
 
 function normalizeCredentials(
   credentials: ConnectionCredentials

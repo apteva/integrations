@@ -295,9 +295,9 @@ export interface RuntimeModelPolicy {
 
 export interface AppRuntimeConfig {
   service_tiers?: string[];
-  /** Which runtime pool this app feeds. Only "llm" entries land in
-   *  config.json's providers[]; the others export env vars only. */
-  role: "llm" | "embeddings" | "tts";
+  /** Which runtime pool this app feeds. Text and realtime entries register Core
+   *  providers. Other roles only export environment variables. */
+  role: "llm" | "embeddings" | "tts" | "realtime";
   /** Concrete provider name apteva-core expects in config.json — e.g.
    *  "anthropic", "openai-codex". Replaces the legacy
    *  `type === "llm" ? name : type` normalization that both the server

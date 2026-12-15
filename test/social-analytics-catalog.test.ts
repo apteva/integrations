@@ -106,4 +106,30 @@ describe("Social analytics integration catalogs", () => {
     expect(mockedNames).toContain("saved");
     expect(mockedNames).not.toContain("saves");
   });
+
+  test("declares generic inbox attachment payloads for Meta and Zernio", () => {
+    const facebook = app("facebook-api");
+    const messengerAttachment =
+      tool(facebook, "facebook_send_message").input_schema.properties?.message
+        ?.properties?.attachment;
+    expect(messengerAttachment?.properties?.type?.enum).toEqual(
+      ["image", "video", "audio", "file"],
+    );
+    expect(messengerAttachment?.properties?.payload?.required).toContain("url");
+
+    const instagramAttachment =
+      tool(facebook, "send_message").input_schema.properties?.message
+        ?.properties?.attachment;
+    expect(instagramAttachment?.properties?.type?.enum).toEqual(
+      ["image", "video", "audio", "file"],
+    );
+
+    const zernio = app("zernio");
+    const providerSend = tool(zernio, "send_inbox_message").input_schema;
+    expect(providerSend.properties?.attachmentType?.enum).toEqual(
+      ["image", "video", "audio", "file"],
+    );
+    expect(providerSend.properties?.attachmentUrl?.type).toBe("string");
+    expect(providerSend.required).toEqual(["conversationId", "accountId"]);
+  });
 });
