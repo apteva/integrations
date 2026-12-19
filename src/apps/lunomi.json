@@ -1,0 +1,73 @@
+{
+  "slug": "lunomi",
+  "name": "Lunomi",
+  "description": "List the chat models available to a Lunomi key and generate text with a selected reasoning or direct-answer model.",
+  "logo": "https://lunomi.io/static/icons/apple-touch-icon.png",
+  "categories": ["ai", "llm", "chat"],
+  "base_url": "https://api.lunomi.io/v1",
+  "auth": {
+    "types": ["bearer"],
+    "headers": { "Authorization": "Bearer {{token}}" },
+    "credential_fields": [
+      {
+        "name": "token",
+        "label": "API Key",
+        "description": "Create a Lunomi API key at https://lunomi.io/keys."
+      }
+    ]
+  },
+  "health_check": { "tool": "list_models" },
+  "tools": [
+    {
+      "name": "list_models",
+      "description": "List exact model IDs available to this key without running inference. Use an ID ending in -nothink for a direct answer.",
+      "method": "GET",
+      "path": "/models",
+      "input_schema": { "type": "object", "properties": {} },
+      "mock_response": {
+        "object": "list",
+        "data": [{ "id": "qwen4-35b-a3b-uncensored-nothink", "object": "model" }]
+      }
+    },
+    {
+      "name": "chat_completion",
+      "description": "Generate one non-streaming chat response. This uses Lunomi credits. The answer is in choices[0].message.content.",
+      "method": "POST",
+      "path": "/chat/completions",
+      "timeout_ms": 600000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "Exact ID returned by list_models, such as qwen4-35b-a3b-uncensored-nothink."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": { "type": "string", "enum": ["system", "user", "assistant"] },
+                "content": { "type": "string" }
+              },
+              "required": ["role", "content"]
+            },
+            "minItems": 1,
+            "description": "Conversation in OpenAI chat format, in chronological order."
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32768,
+            "description": "Total output budget including any thinking tokens."
+          }
+        },
+        "required": ["model", "messages", "max_tokens"]
+      },
+      "mock_response": {
+        "object": "chat.completion",
+        "choices": [{ "index": 0, "message": { "role": "assistant", "content": "The Reading Room" }, "finish_reason": "stop" }]
+      }
+    }
+  ]
+}
