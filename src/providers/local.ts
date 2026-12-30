@@ -92,7 +92,7 @@ export class LocalIntegrationProvider {
 
   // ─── OAuth Flow ───
 
-  startOAuth(appSlug: string, opts?: { clientId?: string; state?: string; scopes?: string[] }): string {
+  startOAuth(appSlug: string, opts?: { clientId?: string; state?: string; scopes?: string[]; codeVerifier?: string }): string {
     const app = getAppTemplate(appSlug);
     if (!app) throw new Error(`Unknown app: ${appSlug}`);
     if (!app.auth.oauth2) throw new Error(`App "${appSlug}" does not support OAuth2`);
@@ -106,13 +106,14 @@ export class LocalIntegrationProvider {
       redirectUri: this.oauthRedirectUri,
       state: opts?.state,
       scopes: opts?.scopes,
+      codeVerifier: opts?.codeVerifier,
     });
   }
 
   async handleOAuthCallback(
     appSlug: string,
     code: string,
-    opts: { clientId: string; clientSecret: string; connectionName?: string; projectId?: string | null; credentials?: ConnectionCredentials }
+    opts: { clientId: string; clientSecret?: string; codeVerifier?: string; connectionName?: string; projectId?: string | null; credentials?: ConnectionCredentials }
   ): Promise<Connection> {
     const app = getAppTemplate(appSlug);
     if (!app) throw new Error(`Unknown app: ${appSlug}`);
@@ -121,6 +122,7 @@ export class LocalIntegrationProvider {
       app,
       clientId: opts.clientId,
       clientSecret: opts.clientSecret,
+      codeVerifier: opts.codeVerifier,
       redirectUri: this.oauthRedirectUri,
       code,
       credentials: opts.credentials,

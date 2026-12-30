@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AppTemplate, ConnectionCredentials } from "./types.js";
 
 export interface OAuthStartOptions {
@@ -6,12 +7,15 @@ export interface OAuthStartOptions {
   redirectUri: string;
   state?: string;
   scopes?: string[];
+  /** One fresh verifier per authorization. Keep it with the caller's OAuth state. */
+  codeVerifier?: string;
 }
 
 export interface OAuthCallbackOptions {
   app: AppTemplate;
   clientId: string;
-  clientSecret: string;
+  clientSecret?: string;
+  codeVerifier?: string;
   redirectUri: string;
   code: string;
   credentials?: ConnectionCredentials;
@@ -20,7 +24,7 @@ export interface OAuthCallbackOptions {
 export interface OAuthRefreshOptions {
   app: AppTemplate;
   clientId: string;
-  clientSecret: string;
+  clientSecret?: string;
   refreshToken: string;
   credentials?: ConnectionCredentials;
 }
@@ -31,6 +35,27 @@ export interface OAuthTokenResult {
   expires_in?: number;
   token_type?: string;
   scope?: string;
+}
+
+function validateVerifier(app: AppTemplate, verifier?: string): void {
+  const oauth = app.auth.oauth2!;
+  if (verifier === undefined) {
+    if (app.kind === "remote_mcp" && oauth.pkce && oauth.client_secret_required === false) {
+      throw new Error("Public MCP OAuth requires a PKCE code verifier");
+    }
+    return;
+  }
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
+    throw new Error("Invalid PKCE code verifier");
+  }
+}
+
+function setTokenParams(body: URLSearchParams, opts: OAuthCallbackOptions | OAuthRefreshOptions) {
+  const oauth = opts.app.auth.oauth2!;
+  if (opts.clientSecret) body.set("client_secret", opts.clientSecret);
+  else if (oauth.client_secret_required === true) throw new Error("OAuth client secret required");
+  const resource = oauth.extra_authorize_params?.resource;
+  if (resource && opts.app.kind === "remote_mcp") body.set("resource", resource);
 }
 
 function oauthTokenUrl(
@@ -67,6 +92,12 @@ export function getAuthorizationUrl(opts: OAuthStartOptions): string {
     params.set("state", opts.state);
   }
 
+  validateVerifier(opts.app, opts.codeVerifier);
+  if (opts.codeVerifier !== undefined) {
+    params.set("code_challenge", createHash("sha256").update(opts.codeVerifier).digest("base64url"));
+    params.set("code_challenge_method", "S256");
+  }
+
   // Merge in provider-specific extras (e.g. Google's access_type=offline
   // + prompt=consent which are required to actually receive a
   // refresh_token on every consent, not just the first one). Standard
@@ -81,7 +112,7 @@ export function getAuthorizationUrl(opts: OAuthStartOptions): string {
   // Use the right separator if the authorize_url already has a query
   // string (rare but legal — some templates encode static prefilters
   // there).
-  const sep = oauth.authorize_url.includes("? ") ? "&" : "? ";
+  const sep = oauth.authorize_url.includes("?") ? "&" : "?";
   return `${oauth.authorize_url}${sep}${params.toString()}`;
 }
 
@@ -101,8 +132,12 @@ export async function exchangeCode(
     code: opts.code,
     redirect_uri: opts.redirectUri,
     client_id: opts.clientId,
-    client_secret: opts.clientSecret,
   });
+  setTokenParams(body, opts);
+  validateVerifier(opts.app, opts.codeVerifier);
+  if (opts.codeVerifier !== undefined) {
+    body.set("code_verifier", opts.codeVerifier);
+  }
 
   const response = await fetch(oauthTokenUrl(opts.app, opts.credentials), {
     method: "POST",
@@ -151,8 +186,8 @@ export async function refreshAccessToken(
     grant_type: "refresh_token",
     refresh_token: opts.refreshToken,
     client_id: opts.clientId,
-    client_secret: opts.clientSecret,
   });
+  setTokenParams(body, opts);
 
   const response = await fetch(oauthTokenUrl(opts.app, opts.credentials), {
     method: "POST",
