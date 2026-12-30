@@ -1,0 +1,595 @@
+{
+  "slug": "once",
+  "name": "ONCE",
+  "description": "Distribute music through ONCE. Upload audio and artwork, check AI content and rights matches, prepare drafts, quote and schedule releases, and track delivery, streams and royalties. Paid submission requires user approval.",
+  "logo": "https://www.google.com/s2/favicons?domain=once.app&sz=128",
+  "categories": ["music", "music-distribution", "audio", "analytics", "once"],
+  "base_url": "https://once.app/v1",
+  "auth": {
+    "types": ["bearer"],
+    "headers": {"Authorization": "Bearer {{token}}", "Accept": "application/json", "Content-Type": "application/json"},
+    "credential_fields": [
+      {
+        "name": "token",
+        "label": "ONCE personal access token",
+        "type": "password",
+        "required": true,
+        "description": "Create a personal access token in ONCE under Account → Developer. Paste only the token, without the Bearer prefix. See https://docs.once.app/rest-api/authentication."
+      }
+    ]
+  },
+  "health_check": {"tool": "get_account"},
+  "tools": [
+    {
+      "name": "get_account",
+      "description": "Identify the connected ONCE account. Read get_metadata_rules before preparing a release.",
+      "method": "GET",
+      "path": "/me",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_credits",
+      "description": "Check the current credit balance before quoting a release.",
+      "method": "GET",
+      "path": "/me/credits",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "transactions": {"type": "integer", "minimum": 0, "maximum": 100}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_pricing",
+      "description": "Look up current human and AI track rates and credit bundles. Use quote_release for an exact cost.",
+      "method": "GET",
+      "path": "/pricing",
+      "omit_auth_headers": ["Authorization"],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_metadata_rules",
+      "description": "Read current rules for artist names, songwriter credits, rights, AI disclosure and release dates before collecting metadata.",
+      "method": "GET",
+      "path": "/metadata-rules",
+      "omit_auth_headers": ["Authorization"],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_release_schema",
+      "description": "Get current submission requirements and an example payload for release and tracks.",
+      "method": "GET",
+      "path": "/release-schema",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_distribution_stores",
+      "description": "Get supported store IDs for release.distribution_store_ids. Confirm the selected destinations with the user.",
+      "method": "GET",
+      "path": "/distribution-stores",
+      "omit_auth_headers": ["Authorization"],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_language_script_codes",
+      "description": "Find valid language and writing system combinations for release and track metadata.",
+      "method": "GET",
+      "path": "/language-script-codes",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "upload_file",
+      "description": "Upload small assets as raw base64, up to about 3 MB before encoding. Use import_file_from_url for larger audio. Keep the returned fileUrl for the release.",
+      "method": "POST",
+      "path": "/files",
+      "timeout_ms": 120000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["audio", "coverArt", "rightsDocument"]
+          },
+          "file_name": {"type": "string", "description": "Filename including extension.", "minLength": 1},
+          "data_base64": {"type": "string", "description": "Base64 only, without a data URL prefix.", "minLength": 1},
+          "mime_type": {"type": "string", "description": "Media type such as image/jpeg.", "minLength": 1}
+        },
+        "required": ["type", "file_name", "data_base64"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "import_file_from_url",
+      "description": "Let ONCE fetch an asset from a directly downloadable HTTPS URL. Use a short-lived URL for private assets. Use the resulting fileUrl in checks and release metadata.",
+      "method": "POST",
+      "path": "/files/from-url",
+      "timeout_ms": 120000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["audio", "coverArt", "rightsDocument"]
+          },
+          "file_name": {"type": "string", "description": "Filename including extension.", "minLength": 1},
+          "url": {"type": "string", "format": "uri", "pattern": "^https://"}
+        },
+        "required": ["type", "url"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "detect_audio_ai",
+      "description": "Check uploaded audio for AI generation. Disclose known AI use even when the detector misses it.",
+      "method": "POST",
+      "path": "/audio/ai-detection",
+      "timeout_ms": 120000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_url": {"type": "string", "description": "ONCE fileUrl from an audio upload.", "minLength": 1},
+          "file_name": {"type": "string", "minLength": 1},
+          "release_id": {"type": "string", "description": "Existing draft ID.", "minLength": 1},
+          "conversation_id": {"type": "string", "description": "Associated ONCE conversation ID.", "minLength": 1},
+          "track_index": {"type": "integer", "minimum": 0}
+        },
+        "required": ["file_url"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_audio_match",
+      "description": "Check an uploaded recording against the Pex registry. Review any match with the rights holder before submission.",
+      "method": "POST",
+      "path": "/audio/acr-check",
+      "timeout_ms": 120000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_url": {"type": "string", "description": "ONCE fileUrl from an audio upload.", "minLength": 1},
+          "file_name": {"type": "string", "minLength": 1},
+          "release_id": {"type": "string", "description": "Existing draft ID.", "minLength": 1},
+          "conversation_id": {"type": "string", "description": "Associated ONCE conversation ID.", "minLength": 1},
+          "track_index": {"type": "integer", "minimum": 0}
+        },
+        "required": ["file_url"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_releases",
+      "description": "Find recent releases and draft IDs. Check here before retrying an uncertain submission.",
+      "method": "GET",
+      "path": "/releases",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_release",
+      "description": "Retrieve merged release and track metadata for review.",
+      "method": "GET",
+      "path": "/releases/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "ONCE release ID.", "minLength": 1}
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "save_draft",
+      "description": "Save work in progress without distributing. Omit both IDs to start a new draft. Use the returned releaseId as release_id for subsequent edits. Use delta for changes and replace only for an intentional overwrite.",
+      "method": "POST",
+      "path": "/drafts",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "release_id": {"type": "string", "description": "Existing draft ID.", "minLength": 1},
+          "conversation_id": {"type": "string", "description": "Associated ONCE conversation ID.", "minLength": 1},
+          "mode": {
+            "type": "string",
+            "enum": ["delta", "replace"]
+          },
+          "release": {
+            "type": "object",
+            "description": "Partial release metadata from get_release_schema, including release_date for scheduling."
+          },
+          "tracks": {
+            "type": "array",
+            "items": {"type": "object"},
+            "minItems": 1,
+            "description": "Partial track metadata including audio_file_url and contains_ai when known."
+          },
+          "track_patches": {
+            "type": "array",
+            "items": {"type": "object"},
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": ["release"]
+          },
+          {
+            "required": ["tracks"]
+          },
+          {
+            "required": ["track_patches"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "quote_release",
+      "description": "Price the exact tracks and AI disclosures without spending credits. Check submittable, blockers, balance.covered and cost.totalCredits before requesting approval.",
+      "method": "POST",
+      "path": "/releases/quote",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "audio_file_url": {"type": "string", "description": "Audio fileUrl returned by ONCE.", "minLength": 1},
+                "contains_ai": {"type": "boolean", "description": "Declare true for AI-generated vocals, music or lyrics."}
+              },
+              "required": ["audio_file_url", "contains_ai"]
+            },
+            "minItems": 1,
+            "description": "Use the complete track objects intended for submission."
+          },
+          "token_offset": {"type": "boolean", "description": "Use the same token offset choice for pricing and submission."}
+        },
+        "required": ["tracks"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "submit_release",
+      "description": "Paid distribution. Verify commercial rights for the releasing entity and obtain explicit approval of the tracks, stores, date and current quote. Stop on unresolved matches or blockers. Check list_releases after a timeout before retrying.",
+      "method": "POST",
+      "path": "/releases",
+      "request_transform": {
+        "type": "json_wrap",
+        "fields": ["release_id", "conversation_id", "release", "tracks", "token_offset", "rights_confirmed"]
+      },
+      "timeout_ms": 120000,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "const": true,
+            "description": "Set only after the user approves this exact submission and credit spend."
+          },
+          "release_id": {"type": "string", "description": "Existing draft ID.", "minLength": 1},
+          "conversation_id": {"type": "string", "description": "Associated ONCE conversation ID.", "minLength": 1},
+          "release": {
+            "type": "object",
+            "properties": {
+              "title": {"type": "string", "minLength": 1},
+              "title_version": {"type": "string", "minLength": 1},
+              "primary_artist_name": {"type": "string", "minLength": 1},
+              "primary_artists": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "spotify_artist_url": {"type": "string", "minLength": 1},
+                    "apple_music_artist_url": {"type": "string", "minLength": 1},
+                    "soundcloud_artist_url": {"type": "string", "minLength": 1},
+                    "meta_artist_url": {"type": "string", "minLength": 1}
+                  },
+                  "required": ["name"]
+                }
+              },
+              "genre": {"type": "string", "minLength": 1},
+              "language_and_script_code": {"type": "string", "minLength": 1},
+              "pline_year": {"type": "string", "pattern": "^[0-9]{4}$"},
+              "pline_owner": {"type": "string", "minLength": 1},
+              "contributors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "role": {"type": "string", "description": "For example Producer or Engineer.", "minLength": 1},
+                    "roleId": {"type": "number"},
+                    "contributorRoleGroupId": {"type": "number"}
+                  }
+                }
+              },
+              "sub_genre": {"type": "string", "minLength": 1},
+              "release_date": {"type": "string", "description": "Scheduled go-live date, YYYY-MM-DD.", "format": "date"},
+              "cover_art_file_url": {"type": "string", "description": "Cover artwork fileUrl returned by ONCE.", "minLength": 1},
+              "distribution_store_ids": {
+                "description": "Approved store IDs or explicit null for all supported stores.",
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 1,
+                    "uniqueItems": true
+                  },
+                  {"type": "null"}
+                ]
+              },
+              "label": {"type": "string", "minLength": 1},
+              "cline_year": {"type": "string", "pattern": "^[0-9]{4}$"},
+              "cline_owner": {"type": "string", "minLength": 1},
+              "upc": {"type": "string", "description": "Omit for ONCE assignment.", "pattern": "^[0-9]{12,13}$"},
+              "audio_language": {"type": "string", "minLength": 1},
+              "metadata_language": {"type": "string", "minLength": 1},
+              "metadata_language_country": {"type": "string", "minLength": 1}
+            },
+            "required": [
+              "title",
+              "primary_artist_name",
+              "genre",
+              "release_date",
+              "cover_art_file_url",
+              "distribution_store_ids"
+            ]
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {"type": "string", "minLength": 1},
+                "title_version": {"type": "string", "minLength": 1},
+                "primary_artist_name": {"type": "string", "minLength": 1},
+                "primary_artists": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {"type": "string", "minLength": 1},
+                      "spotify_artist_url": {"type": "string", "minLength": 1},
+                      "apple_music_artist_url": {"type": "string", "minLength": 1},
+                      "soundcloud_artist_url": {"type": "string", "minLength": 1},
+                      "meta_artist_url": {"type": "string", "minLength": 1}
+                    },
+                    "required": ["name"]
+                  }
+                },
+                "genre": {"type": "string", "minLength": 1},
+                "language_and_script_code": {"type": "string", "minLength": 1},
+                "pline_year": {"type": "string", "pattern": "^[0-9]{4}$"},
+                "pline_owner": {"type": "string", "minLength": 1},
+                "contributors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {"type": "string", "minLength": 1},
+                      "role": {"type": "string", "description": "For example Producer or Engineer.", "minLength": 1},
+                      "roleId": {"type": "number"},
+                      "contributorRoleGroupId": {"type": "number"}
+                    }
+                  }
+                },
+                "audio_file_url": {"type": "string", "description": "Audio fileUrl returned by ONCE.", "minLength": 1},
+                "contains_ai": {"type": "boolean", "description": "Declare true for AI-generated vocals, music or lyrics."},
+                "explicit_flag": {"type": "boolean"},
+                "track_type": {
+                  "type": "string",
+                  "enum": ["original", "cover", "public_domain"]
+                },
+                "isrc": {"type": "string", "minLength": 1},
+                "language": {"type": "string", "minLength": 1},
+                "lyrics": {"type": "string", "minLength": 1},
+                "preview_start_seconds": {"type": "integer", "minimum": 0},
+                "writers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Full legal name of the credited writer.",
+                        "minLength": 1
+                      },
+                      "society": {"type": "string", "minLength": 1},
+                      "ipi": {"type": "string", "minLength": 1},
+                      "share_percent": {"type": "number", "minimum": 0, "maximum": 100}
+                    },
+                    "required": ["name"]
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": ["title", "audio_file_url", "contains_ai", "explicit_flag", "writers"]
+            },
+            "minItems": 1
+          },
+          "token_offset": {"type": "boolean", "description": "Use the same token offset choice for pricing and submission."},
+          "rights_confirmed": {
+            "type": "boolean",
+            "description": "Omit unless the user specifically confirmed control of every matched recording after reviewing Pex results. Never set automatically."
+          }
+        },
+        "required": ["approved", "release", "tracks"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_release_status",
+      "description": "Check aggregate distribution and delivery to individual stores.",
+      "method": "GET",
+      "path": "/releases/{id}/status",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "ONCE release ID.", "minLength": 1}
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_release_job",
+      "description": "Inspect the background processing job for a submitted release.",
+      "method": "GET",
+      "path": "/releases/{id}/job",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "ONCE release ID.", "minLength": 1}
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_release_analytics",
+      "description": "Get streams for one release, optionally including track details and filtering by date or distributor.",
+      "method": "GET",
+      "path": "/releases/{id}/analytics",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "ONCE release ID.", "minLength": 1},
+          "from_date": {"type": "string", "format": "date"},
+          "to_date": {"type": "string", "format": "date"},
+          "distributor_id": {"type": "integer"},
+          "include_tracks": {"type": "boolean"}
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_streaming_summary",
+      "description": "Summarize catalog streams and top releases and stores over a date range.",
+      "method": "GET",
+      "path": "/analytics/summary",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from_date": {"type": "string", "format": "date"},
+          "to_date": {"type": "string", "format": "date"},
+          "top_releases_limit": {"type": "integer", "minimum": 1, "maximum": 50},
+          "top_stores_limit": {"type": "integer", "minimum": 1, "maximum": 50}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export_streams",
+      "description": "Download a CSV stream report by day, release, track or store.",
+      "method": "GET",
+      "path": "/analytics/streams",
+      "headers": {"Accept": "text/csv"},
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": ["daily", "releases", "tracks", "stores"],
+            "default": "daily"
+          },
+          "from_date": {"type": "string", "format": "date"},
+          "to_date": {"type": "string", "format": "date"},
+          "release_id": {"type": "string", "format": "uuid"}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_royalty_summary",
+      "description": "Group royalties by reporting period, territory, artist, store or other dimensions.",
+      "method": "GET",
+      "path": "/royalties/summary",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Statement month in YYYY-MM format.",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "to": {
+            "type": "string",
+            "description": "Statement month in YYYY-MM format.",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "release_id": {"type": "string", "format": "uuid"},
+          "group_by": {
+            "type": "string",
+            "description": "Comma-separated dimensions from period, release, track, artist, store, channel and territory.",
+            "minLength": 1
+          },
+          "format": {
+            "type": "string",
+            "enum": ["json", "csv"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_royalty_lines",
+      "description": "Retrieve statement line items. Pass the next cursor to continue through a statement.",
+      "method": "GET",
+      "path": "/royalties/lines",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Statement month in YYYY-MM format.",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "to": {
+            "type": "string",
+            "description": "Statement month in YYYY-MM format.",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "release_id": {"type": "string", "format": "uuid"},
+          "cursor": {"type": "string"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 500},
+          "format": {
+            "type": "string",
+            "enum": ["json", "csv"]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}
