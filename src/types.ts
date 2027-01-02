@@ -822,6 +822,8 @@ export interface OAuthTokenCall {
 }
 
 export interface AppToolTemplate {
+  /** All argument combinations read public data. Only applies to read-only tools. */
+  public_read?: boolean;
   name: string;
   description: string;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
