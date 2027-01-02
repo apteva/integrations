@@ -5,6 +5,11 @@ import { executeTool } from "../src/http-executor.js";
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
+test("only the public current weather lookup opts in to remembering all arguments", () => {
+  const app = getAppTemplate("openmeteo-weather")!;
+  expect(app.tools.filter(t => t.public_read).map(t => [t.name, t.method])).toEqual([["get_current_weather", "GET"]]);
+});
+
 for (const variables of [undefined, ["precipitation", "cloud_cover"]]) {
   test(`OpenMeteo builds an unauthenticated current-weather request (${variables ? "extra variables" : "defaults"})`, async () => {
     const app = getAppTemplate("openmeteo-weather")!;
